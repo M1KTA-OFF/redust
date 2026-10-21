@@ -7,6 +7,15 @@ pub enum Value {
     Int(i64),
 }
 
+impl Display for Value {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            Value::Str(s) => write!(f, "{}", s),
+            Value::Int(i) => write!(f, "{}", i),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum StoreError {
     WrongType,
@@ -63,6 +72,11 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn value_print() {
+        assert_eq!(format!("{}", Value::Int(5)), "5")
+    }
 
     #[test]
     fn default_way() {

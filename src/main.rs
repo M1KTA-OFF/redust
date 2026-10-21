@@ -1,3 +1,29 @@
+// REPL CLI
+use redust::command::{Command, parse};
+use redust::store::{Store, Value};
 fn main() {
-    println!("Hello, world!");
+    let mut store = Store::new();
+    for line in std::io::stdin().lines() {
+        let Ok(line) = line else {
+            break;
+        };
+        let pr = parse(line.as_str());
+        match pr {
+            Ok(cmd) => match cmd {
+                Command::Set(k, v) => {
+                    store.set(k, Value::Str(v));
+                    println!("OK SET")
+                }
+                Command::Del(k) => {
+                    let r = store.del(k.as_str());
+                    println!("OK {r}")
+                }
+                Command::Get(k) => match store.get(k.as_str()) {
+                    Some(v) => println!("OK: {v}"),
+                    None => println!("OK: nil"),
+                },
+            },
+            Err(pe) => eprintln!("{pe}"),
+        }
+    }
 }
