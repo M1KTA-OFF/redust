@@ -1,7 +1,26 @@
+use std::fmt;
+use std::fmt::{Display, Formatter};
+
 #[derive(Debug, PartialEq)]
 pub enum Value {
     Str(String),
     Int(i64),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum StoreError {
+    WrongType,
+}
+
+impl Display for StoreError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            StoreError::WrongType => write!(
+                f,
+                "WrongType: Operation against a key holding the wrong kind of value"
+            ),
+        }
+    }
 }
 
 use std::collections::HashMap;
@@ -25,6 +44,19 @@ impl Store {
     }
     pub fn del(&mut self, key: &str) -> bool {
         self.items.remove(key).is_some()
+    }
+    pub fn incr(&mut self, key: &str) -> Result<i64, StoreError> {
+        match self.items.get_mut(key) {
+            None => {
+                self.set(key.to_string(), Value::Int(1));
+                Ok(1)
+            }
+            Some(Value::Int(n)) => {
+                *n += 1;
+                Ok(*n)
+            }
+            Some(Value::Str(_)) => Err(StoreError::WrongType),
+        }
     }
 }
 
@@ -56,5 +88,24 @@ mod tests {
         ctx.set("test".to_string(), Value::Int(50));
         ctx.set("test".to_string(), Value::Int(100));
         assert_eq!(ctx.get("test"), Some(&Value::Int(100)))
+    }
+    #[test]
+    fn incr_no_key() {
+        let mut ctx = Store::new();
+        assert_eq!(ctx.incr("test"), Ok(1));
+        assert_eq!(ctx.get("test"), Some(&Value::Int(1)))
+    }
+    #[test]
+    fn double_incr() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Int(10));
+        assert_eq!(ctx.incr("test"), Ok(11));
+        assert_eq!(ctx.incr("test"), Ok(12));
+    }
+    #[test]
+    fn str_incr() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Str("Operation".to_string()));
+        assert_eq!(ctx.incr("test"), Err(StoreError::WrongType))
     }
 }
