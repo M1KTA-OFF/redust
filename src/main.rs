@@ -22,6 +22,10 @@ fn main() {
                     Some(v) => println!("OK: {v}"),
                     None => println!("OK: nil"),
                 },
+                Command::Incr(k) => match store.incr(k.as_str()) {
+                    Ok(n) => println!("OK: {n}"),
+                    Err(e) => eprintln!("{e}"),
+                },
             },
             Err(pe) => eprintln!("{pe}"),
         }

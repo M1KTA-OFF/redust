@@ -5,6 +5,7 @@ pub enum Command {
     Get(String),
     Set(String, String),
     Del(String),
+    Incr(String),
 }
 
 #[derive(Debug, PartialEq)]
@@ -60,6 +61,11 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             let key = parsed[1];
             Ok(Command::Del(key.to_string()))
         }
+        "INCR" => {
+            arg_check(received, 1)?;
+            let key = parsed[1];
+            Ok(Command::Incr(key.to_string()))
+        }
         _ => Err(ParseError::InvalidOperation(cmd.to_string())),
     }
 }
@@ -99,5 +105,9 @@ mod tests {
                 received: 1
             })
         )
+    }
+    #[test]
+    fn incr_test() {
+        assert_eq!(parse("INCR test"), Ok(Command::Incr("test".to_string())))
     }
 }
