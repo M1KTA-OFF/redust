@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::fmt::{Display, Formatter};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, PartialEq)]
 pub enum Value {
@@ -43,13 +43,26 @@ impl Display for StoreError {
     }
 }
 
-pub struct Entry {
+struct Entry {
     value: Value,
     expires_at: Option<Instant>,
 }
 
+impl Entry {
+    fn is_expired(&self) -> bool {
+        self.expires_at.is_some_and(|n| Instant::now() > n)
+    }
+}
+
 pub struct Store {
     items: HashMap<String, Entry>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum TTLState {
+    NoKey,
+    Inf,
+    Present(u64),
 }
 
 impl Store {
@@ -69,7 +82,10 @@ impl Store {
         );
     }
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.items.get(key).map(|n| &n.value)
+        self.items
+            .get(key)
+            .filter(|e| !e.is_expired())
+            .map(|e| &e.value)
     }
     pub fn del(&mut self, key: &str) -> bool {
         self.items.remove(key).is_some()
@@ -85,6 +101,24 @@ impl Store {
                 Ok(*n)
             }
             Some(Value::Str(_)) => Err(StoreError::WrongType),
+        }
+    }
+    pub fn expire(&mut self, key: &str, ttl: Duration) -> bool {
+        match self.items.get_mut(key) {
+            Some(entry) => {
+                entry.expires_at = Some(Instant::now() + ttl);
+                true
+            }
+            None => false,
+        }
+    }
+    pub fn ttl(&self, key: &str) -> TTLState {
+        match self.items.get(key) {
+            Some(entry) => match entry.expires_at {
+                None => TTLState::Inf,
+                Some(t) => TTLState::Present((t - Instant::now()).as_secs()),
+            },
+            None => TTLState::NoKey,
         }
     }
 }
@@ -164,5 +198,43 @@ mod tests {
     #[test]
     fn from_int_leading_zero() {
         assert_eq!(Value::from(String::from("007")), Value::Int(7))
+    }
+
+    #[test]
+    fn ttl_expire_non_present() {
+        let mut ctx = Store::new();
+        assert_eq!(ctx.expire("test", Duration::from_secs(10)), false)
+    }
+
+    #[test]
+    fn ttl_general() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Int(10));
+        ctx.expire("test", Duration::from_millis(150));
+        assert_eq!(ctx.get("test"), Some(&Value::Int(10)));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(ctx.get("test"), None);
+    }
+
+    #[test]
+    fn ttl_not_expired() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Int(10));
+        ctx.expire("test", Duration::from_secs(10));
+        assert!(matches!(ctx.ttl("test"), TTLState::Present(left) if left > 0));
+    }
+    #[test]
+    fn ttl_inf() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Int(10));
+        assert!(matches!(ctx.ttl("test"), TTLState::Inf));
+    }
+    #[test]
+    fn set_overrides_ttl() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Int(10));
+        ctx.expire("test", Duration::from_secs(10));
+        ctx.set("test".to_string(), Value::Int(20));
+        assert!(matches!(ctx.ttl("test"), TTLState::Inf));
     }
 }
