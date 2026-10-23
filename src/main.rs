@@ -11,10 +11,7 @@ fn main() {
         match pr {
             Ok(cmd) => match cmd {
                 Command::Set(k, v) => {
-                    match v.parse::<i64>() {
-                        Ok(v) => store.set(k, Value::Int(v)),
-                        Err(_) => store.set(k, Value::Str(v)),
-                    }
+                    store.set(k, Value::from(v));
                     println!("OK SET")
                 }
                 Command::Del(k) => {

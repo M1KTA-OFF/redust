@@ -16,6 +16,15 @@ impl Display for Value {
     }
 }
 
+impl From<String> for Value {
+    fn from(s: String) -> Self {
+        match s.parse::<i64>() {
+            Ok(v) => Self::Int(v),
+            Err(_) => Self::Str(s),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum StoreError {
     WrongType,
@@ -121,5 +130,28 @@ mod tests {
         let mut ctx = Store::new();
         ctx.set("test".to_string(), Value::Str("Operation".to_string()));
         assert_eq!(ctx.incr("test"), Err(StoreError::WrongType))
+    }
+
+    #[test]
+    fn from_int() {
+        assert_eq!(Value::from(String::from("5")), Value::Int(5))
+    }
+
+    #[test]
+    fn from_int_negative() {
+        assert_eq!(Value::from(String::from("-5")), Value::Int(-5))
+    }
+
+    #[test]
+    fn from_str() {
+        assert_eq!(
+            Value::from(String::from("abc")),
+            Value::Str("abc".to_string())
+        )
+    }
+
+    #[test]
+    fn from_int_leading_zero() {
+        assert_eq!(Value::from(String::from("007")), Value::Int(7))
     }
 }
