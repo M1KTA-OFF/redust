@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::fmt::{Display, Formatter};
+use std::time::Instant;
 
 #[derive(Debug, PartialEq)]
 pub enum Value {
@@ -41,10 +43,13 @@ impl Display for StoreError {
     }
 }
 
-use std::collections::HashMap;
+pub struct Entry {
+    value: Value,
+    expires_at: Option<Instant>,
+}
 
 pub struct Store {
-    items: HashMap<String, Value>,
+    items: HashMap<String, Entry>,
 }
 
 impl Store {
@@ -55,16 +60,22 @@ impl Store {
     }
 
     pub fn set(&mut self, key: String, value: Value) {
-        self.items.insert(key, value);
+        self.items.insert(
+            key,
+            Entry {
+                value,
+                expires_at: None,
+            },
+        );
     }
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.items.get(key)
+        self.items.get(key).map(|n| &n.value)
     }
     pub fn del(&mut self, key: &str) -> bool {
         self.items.remove(key).is_some()
     }
     pub fn incr(&mut self, key: &str) -> Result<i64, StoreError> {
-        match self.items.get_mut(key) {
+        match self.items.get_mut(key).map(|n| &mut n.value) {
             None => {
                 self.set(key.to_string(), Value::Int(1));
                 Ok(1)
