@@ -59,10 +59,10 @@ pub struct Store {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum TTLState {
+pub enum TtlState {
     NoKey,
     Inf,
-    Present(u64),
+    Present(Duration),
 }
 
 impl Store {
@@ -112,13 +112,14 @@ impl Store {
             None => false,
         }
     }
-    pub fn ttl(&self, key: &str) -> TTLState {
-        match self.items.get(key) {
+    pub fn ttl(&self, key: &str) -> TtlState {
+        match self.items.get(key).filter(|e| !e.is_expired()) {
             Some(entry) => match entry.expires_at {
-                None => TTLState::Inf,
-                Some(t) => TTLState::Present((t - Instant::now()).as_secs()),
+                None => TtlState::Inf,
+                Some(t) => TtlState::Present(t - Instant::now()),
             },
-            None => TTLState::NoKey,
+
+            None => TtlState::NoKey,
         }
     }
 }
@@ -214,6 +215,7 @@ mod tests {
         assert_eq!(ctx.get("test"), Some(&Value::Int(10)));
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(ctx.get("test"), None);
+        assert_eq!(ctx.ttl("test"), TtlState::NoKey);
     }
 
     #[test]
@@ -221,13 +223,13 @@ mod tests {
         let mut ctx = Store::new();
         ctx.set("test".to_string(), Value::Int(10));
         ctx.expire("test", Duration::from_secs(10));
-        assert!(matches!(ctx.ttl("test"), TTLState::Present(left) if left > 0));
+        assert!(matches!(ctx.ttl("test"), TtlState::Present(left) if !left.is_zero()));
     }
     #[test]
     fn ttl_inf() {
         let mut ctx = Store::new();
         ctx.set("test".to_string(), Value::Int(10));
-        assert!(matches!(ctx.ttl("test"), TTLState::Inf));
+        assert!(matches!(ctx.ttl("test"), TtlState::Inf));
     }
     #[test]
     fn set_overrides_ttl() {
@@ -235,6 +237,6 @@ mod tests {
         ctx.set("test".to_string(), Value::Int(10));
         ctx.expire("test", Duration::from_secs(10));
         ctx.set("test".to_string(), Value::Int(20));
-        assert!(matches!(ctx.ttl("test"), TTLState::Inf));
+        assert!(matches!(ctx.ttl("test"), TtlState::Inf));
     }
 }
