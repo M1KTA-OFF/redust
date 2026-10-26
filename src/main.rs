@@ -1,6 +1,7 @@
+use std::time::Duration;
 // REPL CLI
 use redust::command::{Command, parse};
-use redust::store::{Store, Value};
+use redust::store::{Store, TtlState, Value};
 fn main() {
     let mut store = Store::new();
     for line in std::io::stdin().lines() {
@@ -26,6 +27,14 @@ fn main() {
                     Ok(n) => println!("OK: {n}"),
                     Err(e) => eprintln!("{e}"),
                 },
+                Command::Ttl(k) => match store.ttl(&k) {
+                    TtlState::NoKey => println!("OK: -2"),
+                    TtlState::Inf => println!("OK: -1"),
+                    TtlState::Present(dur) => println!("OK: {}", dur.as_secs()),
+                },
+                Command::Expire(k, dur) => {
+                    println!("OK: {}", store.expire(&k, Duration::from_secs(dur)))
+                }
             },
             Err(pe) => eprintln!("{pe}"),
         }

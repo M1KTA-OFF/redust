@@ -6,6 +6,8 @@ pub enum Command {
     Set(String, String),
     Del(String),
     Incr(String),
+    Expire(String, u64),
+    Ttl(String),
 }
 
 #[derive(Debug, PartialEq)]
@@ -13,6 +15,7 @@ pub enum ParseError {
     Empty,
     InvalidOperation(String),
     InvalidArgumentCount { required: usize, received: usize },
+    InvalidNumberLiteral(i8),
 }
 
 use std::fmt;
@@ -25,6 +28,9 @@ impl Display for ParseError {
                 f,
                 "Invalid argument count, expected: {required}, got: {received}"
             ),
+            ParseError::InvalidNumberLiteral(pos) => {
+                write!(f, "Invalid number literal at position: {pos}")
+            }
         }
     }
 }
@@ -66,6 +72,20 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             let key = parsed[1];
             Ok(Command::Incr(key.to_string()))
         }
+        "EXPIRE" => {
+            arg_check(received, 2)?;
+            let key = parsed[1];
+            let ttl = parsed[2]
+                .parse::<u64>()
+                .map_err(|_| ParseError::InvalidNumberLiteral(2))?;
+            Ok(Command::Expire(key.to_string(), ttl))
+        }
+        "TTL" => {
+            arg_check(received, 1)?;
+            let key = parsed[1];
+            Ok(Command::Ttl(key.to_string()))
+        }
+
         _ => Err(ParseError::InvalidOperation(cmd.to_string())),
     }
 }
@@ -109,5 +129,20 @@ mod tests {
     #[test]
     fn incr_test() {
         assert_eq!(parse("INCR test"), Ok(Command::Incr("test".to_string())))
+    }
+    #[test]
+    fn expire() {
+        assert_eq!(
+            parse("EXPIRE test 123"),
+            Ok(Command::Expire("test".to_string(), 123))
+        );
+        assert_eq!(
+            parse("EXPIRE test wr"),
+            Err(ParseError::InvalidNumberLiteral(2))
+        )
+    }
+    #[test]
+    fn ttl() {
+        assert_eq!(parse("TTL test"), Ok(Command::Ttl("test".to_string())))
     }
 }
