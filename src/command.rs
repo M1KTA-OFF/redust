@@ -15,7 +15,7 @@ pub enum ParseError {
     Empty,
     InvalidOperation(String),
     InvalidArgumentCount { required: usize, received: usize },
-    InvalidNumberLiteral(i8),
+    InvalidNumberLiteral(String),
 }
 
 use std::fmt;
@@ -28,8 +28,8 @@ impl Display for ParseError {
                 f,
                 "Invalid argument count, expected: {required}, got: {received}"
             ),
-            ParseError::InvalidNumberLiteral(pos) => {
-                write!(f, "Invalid number literal at position: {pos}")
+            ParseError::InvalidNumberLiteral(lit) => {
+                write!(f, "Invalid number literal: {lit}")
             }
         }
     }
@@ -77,7 +77,7 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             let key = parsed[1];
             let ttl = parsed[2]
                 .parse::<u64>()
-                .map_err(|_| ParseError::InvalidNumberLiteral(2))?;
+                .map_err(|_| ParseError::InvalidNumberLiteral(parsed[2].to_string()))?;
             Ok(Command::Expire(key.to_string(), ttl))
         }
         "TTL" => {
@@ -138,7 +138,7 @@ mod tests {
         );
         assert_eq!(
             parse("EXPIRE test wr"),
-            Err(ParseError::InvalidNumberLiteral(2))
+            Err(ParseError::InvalidNumberLiteral("wr".to_string()))
         )
     }
     #[test]

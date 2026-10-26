@@ -260,8 +260,8 @@ mod tests {
     fn incr_expired() {
         let mut ctx = Store::new();
         ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_millis(100));
-        std::thread::sleep(Duration::from_millis(110));
+        ctx.expire("test", Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(12));
         assert_eq!(ctx.incr("test"), Ok(1));
     }
 
@@ -269,8 +269,8 @@ mod tests {
     fn del_expired() {
         let mut ctx = Store::new();
         ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_millis(100));
-        std::thread::sleep(Duration::from_millis(110));
+        ctx.expire("test", Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(12));
         assert_eq!(ctx.del("test"), false);
     }
 
@@ -278,8 +278,8 @@ mod tests {
     fn expire_expired() {
         let mut ctx = Store::new();
         ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_millis(100));
-        std::thread::sleep(Duration::from_millis(110));
+        ctx.expire("test", Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(12));
         assert_eq!(ctx.expire("test", Duration::from_millis(100)), false);
     }
 
@@ -288,8 +288,8 @@ mod tests {
         let mut ctx = Store::new();
         ctx.set("test".to_string(), Value::Int(10));
         ctx.set("test2".to_string(), Value::Int(20));
-        ctx.expire("test", Duration::from_millis(100));
-        std::thread::sleep(Duration::from_millis(110));
+        ctx.expire("test", Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(12));
         assert_eq!(ctx.purge_expired(), 1)
     }
 }
