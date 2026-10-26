@@ -53,16 +53,15 @@ impl Entry {
         self.expires_at.is_some_and(|n| Instant::now() > n)
     }
 }
-
-pub struct Store {
-    items: HashMap<String, Entry>,
-}
-
 #[derive(Debug, PartialEq)]
 pub enum TtlState {
     NoKey,
     Inf,
     Present(Duration),
+}
+
+pub struct Store {
+    items: HashMap<String, Entry>,
 }
 
 impl Store {
@@ -88,9 +87,11 @@ impl Store {
             .map(|e| &e.value)
     }
     pub fn del(&mut self, key: &str) -> bool {
+        self.evict_if_expire(key);
         self.items.remove(key).is_some()
     }
     pub fn incr(&mut self, key: &str) -> Result<i64, StoreError> {
+        self.evict_if_expire(key);
         match self.items.get_mut(key).map(|n| &mut n.value) {
             None => {
                 self.set(key.to_string(), Value::Int(1));
@@ -104,6 +105,7 @@ impl Store {
         }
     }
     pub fn expire(&mut self, key: &str, ttl: Duration) -> bool {
+        self.evict_if_expire(key);
         match self.items.get_mut(key) {
             Some(entry) => {
                 entry.expires_at = Some(Instant::now() + ttl);
@@ -121,6 +123,20 @@ impl Store {
 
             None => TtlState::NoKey,
         }
+    }
+    fn evict_if_expire(&mut self, key: &str) -> bool {
+        match self.items.get(key) {
+            Some(entry) if entry.is_expired() => {
+                self.items.remove(key);
+                true
+            }
+            _ => false,
+        }
+    }
+    pub fn purge_expired(&mut self) -> usize {
+        let e_before = self.items.len();
+        self.items.retain(|_, e| !e.is_expired());
+        e_before - self.items.len()
     }
 }
 
@@ -238,5 +254,32 @@ mod tests {
         ctx.expire("test", Duration::from_secs(10));
         ctx.set("test".to_string(), Value::Int(20));
         assert!(matches!(ctx.ttl("test"), TtlState::Inf));
+    }
+
+    #[test]
+    fn incr_expired() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Int(10));
+        ctx.expire("test", Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(110));
+        assert_eq!(ctx.incr("test"), Ok(1));
+    }
+
+    #[test]
+    fn del_expired() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Int(10));
+        ctx.expire("test", Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(110));
+        assert_eq!(ctx.del("test"), false);
+    }
+
+    #[test]
+    fn expire_expired() {
+        let mut ctx = Store::new();
+        ctx.set("test".to_string(), Value::Int(10));
+        ctx.expire("test", Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(110));
+        assert_eq!(ctx.expire("test", Duration::from_millis(100)), false);
     }
 }
