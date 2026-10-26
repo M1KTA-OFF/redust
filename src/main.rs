@@ -16,7 +16,7 @@ fn main() {
                 }
                 Command::Del(k) => {
                     let r = store.del(k.as_str()) as u8;
-                    println!("OK {r}")
+                    println!("{r}")
                 }
                 Command::Get(k) => match store.get(k.as_str()) {
                     Some(v) => println!("OK: {v}"),
