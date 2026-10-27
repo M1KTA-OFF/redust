@@ -1,9 +1,10 @@
 use std::time::Duration;
 // REPL CLI
 use redust::command::{Command, parse};
-use redust::store::{Store, TtlState, Value};
+use redust::storage::{Storage, TtlState, Value};
+use redust::store::Store;
 fn main() {
-    let mut store = Store::new();
+    let mut store: Box<dyn Storage> = Box::new(Store::new());
     for line in std::io::stdin().lines() {
         let Ok(line) = line else {
             break;

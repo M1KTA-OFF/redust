@@ -1,0 +1,96 @@
+use std::fmt;
+use std::fmt::{Display, Formatter};
+use std::time::Duration;
+
+#[derive(Debug, PartialEq)]
+pub enum Value {
+    Str(String),
+    Int(i64),
+}
+
+impl Display for Value {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            Value::Str(s) => write!(f, "{}", s),
+            Value::Int(i) => write!(f, "{}", i),
+        }
+    }
+}
+
+impl From<String> for Value {
+    fn from(s: String) -> Self {
+        match s.parse::<i64>() {
+            Ok(v) => Self::Int(v),
+            Err(_) => Self::Str(s),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum StoreError {
+    WrongType,
+}
+
+impl Display for StoreError {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            StoreError::WrongType => write!(
+                f,
+                "WrongType: Operation against a key holding the wrong kind of value"
+            ),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum TtlState {
+    NoKey,
+    Inf,
+    Present(Duration),
+}
+
+pub trait Storage {
+    fn set(&mut self, key: String, value: Value);
+    fn get(&self, key: &str) -> Option<&Value>;
+    fn del(&mut self, key: &str) -> bool;
+    fn incr(&mut self, key: &str) -> Result<i64, StoreError>;
+    fn expire(&mut self, key: &str, ttl: Duration) -> bool;
+    fn ttl(&self, key: &str) -> TtlState;
+    fn purge_expired(&mut self) -> usize;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Store;
+    fn scenario(s: &mut dyn Storage) {
+        // Checks that values sets, and we get back exactly what expected
+        s.set("test".to_string(), Value::Int(10));
+        s.set(
+            "test_str".to_string(),
+            Value::Str("Test string".to_string()),
+        );
+        assert_eq!(s.get("test"), Some(&Value::Int(10)));
+        // Get of non exists key returns None
+        assert!(s.get("test2").is_none());
+        // Deletion of existing key returns true
+        assert!(s.del("test"));
+        // Deletion of non-existing key returns false
+        assert!(!s.del("test"));
+        // Incrementation of non-existing key, creates new and returns 1
+        assert_eq!(s.incr("test"), Ok(1));
+        // Incrementation of wrong type returns error
+        assert_eq!(s.incr("test_str"), Err(StoreError::WrongType));
+        // TTL on non-existing key returns NoKey
+        assert_eq!(s.ttl("nan"), TtlState::NoKey);
+        // TTL on key with expire gives Present with duration and not equal to zero
+        s.expire("test_str", Duration::from_secs(100));
+        assert!(matches!(s.ttl("test_str"), TtlState::Present(dur) if !dur.is_zero()));
+        // TTL on key with no expiration returns Inf
+        assert_eq!(s.ttl("test"), TtlState::Inf);
+    }
+    #[test]
+    fn store_passes_scenario() {
+        scenario(&mut Store::new());
+    }
+}

@@ -1,47 +1,7 @@
+use crate::storage::Storage;
+use crate::storage::{StoreError, TtlState, Value};
 use std::collections::HashMap;
-use std::fmt;
-use std::fmt::{Display, Formatter};
 use std::time::{Duration, Instant};
-
-#[derive(Debug, PartialEq)]
-pub enum Value {
-    Str(String),
-    Int(i64),
-}
-
-impl Display for Value {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        match self {
-            Value::Str(s) => write!(f, "{}", s),
-            Value::Int(i) => write!(f, "{}", i),
-        }
-    }
-}
-
-impl From<String> for Value {
-    fn from(s: String) -> Self {
-        match s.parse::<i64>() {
-            Ok(v) => Self::Int(v),
-            Err(_) => Self::Str(s),
-        }
-    }
-}
-
-#[derive(Debug, PartialEq)]
-pub enum StoreError {
-    WrongType,
-}
-
-impl Display for StoreError {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        match self {
-            StoreError::WrongType => write!(
-                f,
-                "WrongType: Operation against a key holding the wrong kind of value"
-            ),
-        }
-    }
-}
 
 struct Entry {
     value: Value,
@@ -52,12 +12,6 @@ impl Entry {
     fn is_expired(&self) -> bool {
         self.expires_at.is_some_and(|n| Instant::now() > n)
     }
-}
-#[derive(Debug, PartialEq)]
-pub enum TtlState {
-    NoKey,
-    Inf,
-    Present(Duration),
 }
 
 pub struct Store {
@@ -70,8 +24,19 @@ impl Store {
             items: HashMap::new(),
         }
     }
+    fn evict_if_expire(&mut self, key: &str) -> bool {
+        match self.items.get(key) {
+            Some(entry) if entry.is_expired() => {
+                self.items.remove(key);
+                true
+            }
+            _ => false,
+        }
+    }
+}
 
-    pub fn set(&mut self, key: String, value: Value) {
+impl Storage for Store {
+    fn set(&mut self, key: String, value: Value) {
         self.items.insert(
             key,
             Entry {
@@ -80,17 +45,17 @@ impl Store {
             },
         );
     }
-    pub fn get(&self, key: &str) -> Option<&Value> {
+    fn get(&self, key: &str) -> Option<&Value> {
         self.items
             .get(key)
             .filter(|e| !e.is_expired())
             .map(|e| &e.value)
     }
-    pub fn del(&mut self, key: &str) -> bool {
+    fn del(&mut self, key: &str) -> bool {
         self.evict_if_expire(key);
         self.items.remove(key).is_some()
     }
-    pub fn incr(&mut self, key: &str) -> Result<i64, StoreError> {
+    fn incr(&mut self, key: &str) -> Result<i64, StoreError> {
         self.evict_if_expire(key);
         match self.items.get_mut(key).map(|n| &mut n.value) {
             None => {
@@ -104,7 +69,7 @@ impl Store {
             Some(Value::Str(_)) => Err(StoreError::WrongType),
         }
     }
-    pub fn expire(&mut self, key: &str, ttl: Duration) -> bool {
+    fn expire(&mut self, key: &str, ttl: Duration) -> bool {
         self.evict_if_expire(key);
         match self.items.get_mut(key) {
             Some(entry) => {
@@ -114,7 +79,7 @@ impl Store {
             None => false,
         }
     }
-    pub fn ttl(&self, key: &str) -> TtlState {
+    fn ttl(&self, key: &str) -> TtlState {
         match self.items.get(key).filter(|e| !e.is_expired()) {
             Some(entry) => match entry.expires_at {
                 None => TtlState::Inf,
@@ -124,16 +89,7 @@ impl Store {
             None => TtlState::NoKey,
         }
     }
-    fn evict_if_expire(&mut self, key: &str) -> bool {
-        match self.items.get(key) {
-            Some(entry) if entry.is_expired() => {
-                self.items.remove(key);
-                true
-            }
-            _ => false,
-        }
-    }
-    pub fn purge_expired(&mut self) -> usize {
+    fn purge_expired(&mut self) -> usize {
         let e_before = self.items.len();
         self.items.retain(|_, e| !e.is_expired());
         e_before - self.items.len()
