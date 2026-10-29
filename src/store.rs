@@ -36,7 +36,7 @@ impl Store {
 }
 
 impl Storage for Store {
-    fn set(&mut self, key: String, value: Value) {
+    fn set(&mut self, key: String, value: Value) -> Result<(), StoreError> {
         self.items.insert(
             key,
             Entry {
@@ -44,6 +44,7 @@ impl Storage for Store {
                 expires_at: None,
             },
         );
+        Ok(())
     }
     fn get(&self, key: &str) -> Option<&Value> {
         self.items
@@ -51,15 +52,15 @@ impl Storage for Store {
             .filter(|e| !e.is_expired())
             .map(|e| &e.value)
     }
-    fn del(&mut self, key: &str) -> bool {
+    fn del(&mut self, key: &str) -> Result<bool, StoreError> {
         self.evict_if_expire(key);
-        self.items.remove(key).is_some()
+        Ok(self.items.remove(key).is_some())
     }
     fn incr(&mut self, key: &str) -> Result<i64, StoreError> {
         self.evict_if_expire(key);
         match self.items.get_mut(key).map(|n| &mut n.value) {
             None => {
-                self.set(key.to_string(), Value::Int(1));
+                self.set(key.to_string(), Value::Int(1))?;
                 Ok(1)
             }
             Some(Value::Int(n)) => {
@@ -69,14 +70,14 @@ impl Storage for Store {
             Some(Value::Str(_)) => Err(StoreError::WrongType),
         }
     }
-    fn expire(&mut self, key: &str, ttl: Duration) -> bool {
+    fn expire(&mut self, key: &str, ttl: Duration) -> Result<bool, StoreError> {
         self.evict_if_expire(key);
         match self.items.get_mut(key) {
             Some(entry) => {
                 entry.expires_at = Some(Instant::now() + ttl);
-                true
+                Ok(true)
             }
-            None => false,
+            None => Ok(false),
         }
     }
     fn ttl(&self, key: &str) -> TtlState {
@@ -106,10 +107,11 @@ mod tests {
     }
 
     #[test]
-    fn default_way() {
+    fn default_way() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Str("123".to_string()));
-        assert_eq!(ctx.get("test"), Some(&Value::Str("123".to_string())))
+        ctx.set("test".to_string(), Value::Str("123".to_string()))?;
+        assert_eq!(ctx.get("test"), Some(&Value::Str("123".to_string())));
+        Ok(())
     }
     #[test]
     fn invalid_key() {
@@ -117,18 +119,20 @@ mod tests {
         assert_eq!(ctx.get("invalid"), None)
     }
     #[test]
-    fn double_delete() {
+    fn double_delete() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
-        assert!(ctx.del("test"));
-        assert!(!ctx.del("test"))
+        ctx.set("test".to_string(), Value::Int(10))?;
+        assert!(ctx.del("test")?);
+        assert!(!ctx.del("test")?);
+        Ok(())
     }
     #[test]
-    fn override_equity() {
+    fn override_equity() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(50));
-        ctx.set("test".to_string(), Value::Int(100));
-        assert_eq!(ctx.get("test"), Some(&Value::Int(100)))
+        ctx.set("test".to_string(), Value::Int(50))?;
+        ctx.set("test".to_string(), Value::Int(100))?;
+        assert_eq!(ctx.get("test"), Some(&Value::Int(100)));
+        Ok(())
     }
     #[test]
     fn incr_no_key() {
@@ -137,17 +141,19 @@ mod tests {
         assert_eq!(ctx.get("test"), Some(&Value::Int(1)))
     }
     #[test]
-    fn double_incr() {
+    fn double_incr() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
+        ctx.set("test".to_string(), Value::Int(10))?;
         assert_eq!(ctx.incr("test"), Ok(11));
         assert_eq!(ctx.incr("test"), Ok(12));
+        Ok(())
     }
     #[test]
-    fn str_incr() {
+    fn str_incr() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Str("Operation".to_string()));
-        assert_eq!(ctx.incr("test"), Err(StoreError::WrongType))
+        ctx.set("test".to_string(), Value::Str("Operation".to_string()))?;
+        assert_eq!(ctx.incr("test"), Err(StoreError::WrongType));
+        Ok(())
     }
 
     #[test]
@@ -174,78 +180,87 @@ mod tests {
     }
 
     #[test]
-    fn ttl_expire_non_present() {
+    fn ttl_expire_non_present() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        assert_eq!(ctx.expire("test", Duration::from_secs(10)), false)
+        assert_eq!(ctx.expire("test", Duration::from_secs(10))?, false);
+        Ok(())
     }
 
     #[test]
-    fn ttl_general() {
+    fn ttl_general() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_millis(150));
+        ctx.set("test".to_string(), Value::Int(10))?;
+        ctx.expire("test", Duration::from_millis(150))?;
         assert_eq!(ctx.get("test"), Some(&Value::Int(10)));
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(ctx.get("test"), None);
         assert_eq!(ctx.ttl("test"), TtlState::NoKey);
+        Ok(())
     }
 
     #[test]
-    fn ttl_not_expired() {
+    fn ttl_not_expired() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_secs(10));
+        ctx.set("test".to_string(), Value::Int(10))?;
+        ctx.expire("test", Duration::from_secs(10))?;
         assert!(matches!(ctx.ttl("test"), TtlState::Present(left) if !left.is_zero()));
+        Ok(())
     }
     #[test]
-    fn ttl_inf() {
+    fn ttl_inf() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
+        ctx.set("test".to_string(), Value::Int(10))?;
         assert!(matches!(ctx.ttl("test"), TtlState::Inf));
+        Ok(())
     }
     #[test]
-    fn set_overrides_ttl() {
+    fn set_overrides_ttl() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_secs(10));
-        ctx.set("test".to_string(), Value::Int(20));
+        ctx.set("test".to_string(), Value::Int(10))?;
+        ctx.expire("test", Duration::from_secs(10))?;
+        ctx.set("test".to_string(), Value::Int(20))?;
         assert!(matches!(ctx.ttl("test"), TtlState::Inf));
+        Ok(())
     }
 
     #[test]
-    fn incr_expired() {
+    fn incr_expired() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_millis(10));
+        ctx.set("test".to_string(), Value::Int(10))?;
+        ctx.expire("test", Duration::from_millis(10))?;
         std::thread::sleep(Duration::from_millis(12));
         assert_eq!(ctx.incr("test"), Ok(1));
+        Ok(())
     }
 
     #[test]
-    fn del_expired() {
+    fn del_expired() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_millis(10));
+        ctx.set("test".to_string(), Value::Int(10))?;
+        ctx.expire("test", Duration::from_millis(10))?;
         std::thread::sleep(Duration::from_millis(12));
-        assert_eq!(ctx.del("test"), false);
+        assert_eq!(ctx.del("test")?, false);
+        Ok(())
     }
 
     #[test]
-    fn expire_expired() {
+    fn expire_expired() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
-        ctx.expire("test", Duration::from_millis(10));
+        ctx.set("test".to_string(), Value::Int(10))?;
+        ctx.expire("test", Duration::from_millis(10))?;
         std::thread::sleep(Duration::from_millis(12));
-        assert_eq!(ctx.expire("test", Duration::from_millis(100)), false);
+        assert_eq!(ctx.expire("test", Duration::from_millis(100))?, false);
+        Ok(())
     }
 
     #[test]
-    fn purge_expired_exact() {
+    fn purge_expired_exact() -> Result<(), StoreError> {
         let mut ctx = Store::new();
-        ctx.set("test".to_string(), Value::Int(10));
-        ctx.set("test2".to_string(), Value::Int(20));
-        ctx.expire("test", Duration::from_millis(10));
+        ctx.set("test".to_string(), Value::Int(10))?;
+        ctx.set("test2".to_string(), Value::Int(20))?;
+        ctx.expire("test", Duration::from_millis(10))?;
         std::thread::sleep(Duration::from_millis(12));
-        assert_eq!(ctx.purge_expired(), 1)
+        assert_eq!(ctx.purge_expired(), 1);
+        Ok(())
     }
 }
