@@ -1,5 +1,5 @@
 pub mod command;
-pub mod store;
-
 mod crc32;
+mod persistent;
 pub mod storage;
+pub mod store;
