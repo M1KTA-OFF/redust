@@ -5,14 +5,17 @@ fn encode(data: &str) -> String {
     format!("{:08x} {}", enc, data)
 }
 
-fn ensure(data: &str) -> Option<String> {
-    let Some((hex, cmd)) = data.split_once(" ") else {
+fn ensure(data: &str) -> Option<&str> {
+    let Some((hex, cmd)) = data
+        .split_once(" ")
+        .filter(|(hex, _)| hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+    else {
         return None;
     };
     let awaited_hex = crc32(cmd.as_bytes());
     let saved_hex = u32::from_str_radix(hex, 16).ok()?;
     if awaited_hex == saved_hex {
-        Some(cmd.to_string())
+        Some(cmd)
     } else {
         None
     }
@@ -24,7 +27,15 @@ mod tests {
     #[test]
     fn encode_ensure() {
         let cmd = "SET name Ivan";
-        assert_eq!(ensure(encode(cmd).as_str()), Some(cmd.to_string()));
+        assert_eq!(ensure(encode(cmd).as_str()), Some(cmd));
+    }
+    #[test]
+    fn foreign_record() {
+        assert_eq!(ensure("0f3b039c SET name Ivan"), Some("SET name Ivan"))
+    }
+    #[test]
+    fn plus_reject() {
+        assert_eq!(ensure("+f3b039c SET name Ivan"), None)
     }
     #[test]
     fn broken_record() {
