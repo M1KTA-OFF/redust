@@ -1,7 +1,12 @@
+use crate::command::{Command, ParseError, parse};
 use crate::crc32::crc32;
+use crate::storage::StoreError::BrokenRecord;
+use crate::storage::{Storage, StoreError, Value};
 use crate::store::Store;
 use std::fs::File;
 use std::io::BufWriter;
+
+const HEADER: &str = "REDUST-AOF 1\n";
 
 fn encode(data: &str) -> String {
     let enc = crc32(data.as_bytes());
@@ -21,6 +26,40 @@ fn ensure(data: &str) -> Option<&str> {
     }
 }
 
+fn decode(piece: &str) -> Option<Command> {
+    let mut ctx = piece.strip_suffix("\n")?;
+    ctx = ensure(ctx)?;
+    parse(ctx).ok()
+}
+
+fn replay(content: &str) -> Result<(Store, usize), StoreError> {
+    let mut ctx: Store = Store::new();
+    let mut content_len = 0;
+    if content.is_empty() {
+        return Ok((ctx, 0));
+    }
+    let clear = content
+        .strip_prefix(HEADER)
+        .ok_or(StoreError::ForeignHeader)?;
+    content_len += HEADER.len();
+    for (index, ln) in clear.split_inclusive("\n").enumerate() {
+        match decode(ln) {
+            Some(cmd) => {
+                match cmd {
+                    Command::Incr(key) => ctx.incr(key.as_str()).map(|_| ()),
+                    Command::Set(key, value) => ctx.set(key, Value::from(value)).map(|_| ()),
+                    Command::Del(key) => ctx.del(key.as_str()).map(|_| ()),
+                    _ => Err(BrokenRecord(index + 2)),
+                }?;
+                content_len += ln.len();
+            }
+            None if content_len + ln.len() == content.len() => {}
+            None => Err(BrokenRecord(index + 2))?,
+        }
+    }
+    Ok((ctx, content_len))
+}
+
 pub struct Persistent {
     inner: Store,
     log: BufWriter<File>,
@@ -29,6 +68,7 @@ pub struct Persistent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::StoreError::ForeignHeader;
     #[test]
     fn encode_ensure() {
         let cmd = "SET name Ivan";
@@ -53,5 +93,32 @@ mod tests {
         assert_eq!(ensure(broken_cmd), None);
         broken_cmd = "QWERTY";
         assert_eq!(ensure(broken_cmd), None);
+    }
+    #[test]
+    fn replay_broken_mid() {
+        let ctx = format!(
+            "{HEADER}0f3b039c SET name Ivan\n0f3b031c SET name Iqan\n0f3b039c SET name Ivan"
+        );
+        assert_eq!(replay(ctx.as_str()).err(), Some(BrokenRecord(3)))
+    }
+    #[test]
+    fn foreign_header() {
+        let ctx = "???????0f3b039c SET name Ivan\n0f3b031c SET name Iqan\n0f3b039c SET name Ivan";
+        assert_eq!(replay(ctx).err(), Some(ForeignHeader))
+    }
+    #[test]
+    fn partial_write_fail() {
+        let ctx =
+            format!("{HEADER}0f3b039c SET name Ivan\n0f3b039c SET name Ivan\n0f3b039c SET na");
+        let (_, size) = replay(ctx.as_str()).unwrap();
+        assert_eq!(
+            size,
+            format!("{HEADER}0f3b039c SET name Ivan\n0f3b039c SET name Ivan\n").len()
+        )
+    }
+    #[test]
+    fn header_exact_match() {
+        let ctx = "REDUST-AOF 1\n0f3b039c SET name Ivan\n";
+        assert!(replay(ctx).is_ok())
     }
 }
