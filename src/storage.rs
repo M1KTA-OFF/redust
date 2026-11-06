@@ -31,6 +31,8 @@ impl From<String> for Value {
 pub enum StoreError {
     WrongType,
     IoError(io::ErrorKind),
+    ForeignHeader,
+    BrokenRecord(usize),
 }
 
 impl From<std::io::Error> for StoreError {
@@ -47,6 +49,8 @@ impl Display for StoreError {
                 "WrongType: Operation against a key holding the wrong kind of value"
             ),
             StoreError::IoError(e) => write!(f, "IoError: {e}"),
+            StoreError::BrokenRecord(line) => write!(f, "Broken record on line: {line}"),
+            StoreError::ForeignHeader => write!(f, "Foreign / damaged header in storage file"),
         }
     }
 }

@@ -1,4 +1,7 @@
 use crate::crc32::crc32;
+use crate::store::Store;
+use std::fs::File;
+use std::io::BufWriter;
 
 fn encode(data: &str) -> String {
     let enc = crc32(data.as_bytes());
@@ -6,12 +9,9 @@ fn encode(data: &str) -> String {
 }
 
 fn ensure(data: &str) -> Option<&str> {
-    let Some((hex, cmd)) = data
+    let (hex, cmd) = data
         .split_once(" ")
-        .filter(|(hex, _)| hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
-    else {
-        return None;
-    };
+        .filter(|(hex, _)| hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()))?;
     let awaited_hex = crc32(cmd.as_bytes());
     let saved_hex = u32::from_str_radix(hex, 16).ok()?;
     if awaited_hex == saved_hex {
@@ -19,6 +19,11 @@ fn ensure(data: &str) -> Option<&str> {
     } else {
         None
     }
+}
+
+pub struct Persistent {
+    inner: Store,
+    log: BufWriter<File>,
 }
 
 #[cfg(test)]
