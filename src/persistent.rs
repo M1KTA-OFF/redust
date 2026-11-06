@@ -69,6 +69,7 @@ pub struct Persistent {
 mod tests {
     use super::*;
     use crate::storage::StoreError::ForeignHeader;
+    use std::fmt::format;
     #[test]
     fn encode_ensure() {
         let cmd = "SET name Ivan";
@@ -102,12 +103,12 @@ mod tests {
         assert_eq!(replay(ctx.as_str()).err(), Some(BrokenRecord(3)))
     }
     #[test]
-    fn foreign_header() {
+    fn replay_foreign_header() {
         let ctx = "???????0f3b039c SET name Ivan\n0f3b031c SET name Iqan\n0f3b039c SET name Ivan";
         assert_eq!(replay(ctx).err(), Some(ForeignHeader))
     }
     #[test]
-    fn partial_write_fail() {
+    fn replay_partial_write_fail() {
         let ctx =
             format!("{HEADER}0f3b039c SET name Ivan\n0f3b039c SET name Ivan\n0f3b039c SET na");
         let (_, size) = replay(ctx.as_str()).unwrap();
@@ -117,8 +118,18 @@ mod tests {
         )
     }
     #[test]
-    fn header_exact_match() {
+    fn replay_header_exact_match() {
         let ctx = "REDUST-AOF 1\n0f3b039c SET name Ivan\n";
         assert!(replay(ctx).is_ok())
+    }
+    #[test]
+    fn replay_full_path() {
+        let ctx = "SET a 1\nINCR c\nINCR c\nDEL a";
+        let tmp: Vec<String> = ctx.split("\n").map(encode).collect();
+        let commands = format!("{HEADER}{}\n", tmp.join("\n"));
+        let (store, size) = replay(commands.as_str()).unwrap();
+        assert_eq!(store.get("a"), None);
+        assert_eq!(store.get("c"), Some(&Value::Int(2)));
+        assert_eq!(size, commands.len());
     }
 }
