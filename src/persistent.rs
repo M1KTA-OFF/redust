@@ -4,7 +4,9 @@ use crate::storage::StoreError::BrokenRecord;
 use crate::storage::{Storage, StoreError, Value};
 use crate::store::Store;
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
+use std::path::Path;
+use std::{fs, io};
 
 const HEADER: &str = "REDUST-AOF 1\n";
 
@@ -65,11 +67,43 @@ pub struct Persistent {
     log: BufWriter<File>,
 }
 
+impl Persistent {
+    pub fn open(path: &Path) -> Result<Persistent, StoreError> {
+        let ctx: String = match fs::read_to_string(path) {
+            Ok(ctx) => ctx,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(e) => Err(e)?,
+        };
+        let (store, ctx_size) = replay(ctx.as_str())?;
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        if ctx.len() > ctx_size {
+            file.set_len(ctx_size as u64)?;
+        }
+        if ctx.is_empty() {
+            file.write_all(HEADER.as_bytes())?;
+            file.sync_all()?;
+        }
+        Ok(Persistent {
+            inner: store,
+            log: BufWriter::new(file),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::storage::StoreError::ForeignHeader;
-    use std::fmt::format;
+    use std::path::PathBuf;
+    use std::{env, process};
+
+    fn tmp_log(name: &str) -> PathBuf {
+        env::temp_dir().join(format!("redust_{}_{}.aof", process::id(), name))
+    }
+
     #[test]
     fn encode_ensure() {
         let cmd = "SET name Ivan";
@@ -131,5 +165,40 @@ mod tests {
         assert_eq!(store.get("a"), None);
         assert_eq!(store.get("c"), Some(&Value::Int(2)));
         assert_eq!(size, commands.len());
+    }
+    #[test]
+    fn persistent_empty_file() {
+        let path = tmp_log("empty_file");
+        fs::remove_file(&path);
+        let _ = Persistent::open(&path);
+        assert_eq!(fs::read_to_string(path).unwrap().as_str(), HEADER)
+    }
+    #[test]
+    fn persistent_reopen() {
+        let path = tmp_log("reopen");
+        fs::remove_file(&path);
+        let _ = Persistent::open(&path);
+        let _ = Persistent::open(&path);
+        assert_eq!(fs::read_to_string(path).unwrap().as_str(), HEADER)
+    }
+    #[test]
+    fn persistent_broken_record() {
+        let path = tmp_log("broken_record");
+        fs::remove_file(&path);
+        let expected_len = format!("{}0f3b039c SET name Ivan\n", HEADER).as_str().len();
+        fs::write(
+            &path,
+            format!("{}0f3b039c SET name Ivan\n0f3b031c SET name Iqan", HEADER),
+        )
+        .expect("File cannot be written");
+        let _ = Persistent::open(&path);
+        assert_eq!(fs::metadata(&path).unwrap().len(), expected_len as u64);
+    }
+    #[test]
+    fn persistent_foreign_header() {
+        let path = tmp_log("foreign_header");
+        fs::remove_file(&path);
+        fs::write(&path, "?????").expect("File cannot be written");
+        assert_eq!(Persistent::open(&path).err().unwrap(), ForeignHeader)
     }
 }
