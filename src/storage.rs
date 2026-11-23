@@ -73,10 +73,10 @@ pub trait Storage {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::store::Store;
-    fn scenario(s: &mut dyn Storage) -> Result<(), StoreError> {
+    pub(crate) fn scenario(s: &mut dyn Storage) -> Result<(), StoreError> {
         // Checks that values sets, and we get back exactly what expected
         s.set("test".to_string(), Value::Int(10))?;
         s.set(

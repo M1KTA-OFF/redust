@@ -52,9 +52,10 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
 
     match cmd.to_uppercase().as_str() {
         "SET" => {
-            arg_check(received, 2)?;
-            let var = parsed[1];
-            let value = parsed[2];
+            let tmp: Vec<&str> = line.splitn(3, ' ').collect();
+            arg_check(tmp.len() - 1, 2)?;
+            let var = tmp[1];
+            let value = tmp[2];
             Ok(Command::Set(var.to_string(), value.to_string()))
         }
         "GET" => {
@@ -97,8 +98,8 @@ mod tests {
     #[test]
     fn basic_set() {
         assert_eq!(
-            parse("SET name Ivan"),
-            Ok(Command::Set("name".to_string(), "Ivan".to_string()))
+            parse("SET name Ivan Petrov"),
+            Ok(Command::Set("name".to_string(), "Ivan Petrov".to_string()))
         )
     }
     #[test]

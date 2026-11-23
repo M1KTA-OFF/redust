@@ -1,11 +1,12 @@
 use crate::command::{Command, ParseError, parse};
 use crate::crc32::crc32;
 use crate::storage::StoreError::BrokenRecord;
-use crate::storage::{Storage, StoreError, Value};
+use crate::storage::{Storage, StoreError, TtlState, Value};
 use crate::store::Store;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
+use std::time::Duration;
 use std::{fs, io};
 
 const HEADER: &str = "REDUST-AOF 1\n";
@@ -90,6 +91,49 @@ impl Persistent {
             inner: store,
             log: BufWriter::new(file),
         })
+    }
+    fn append(&mut self, line: &str) -> Result<(), StoreError> {
+        self.log.write_all((encode(line) + "\n").as_bytes())?;
+        self.log.flush()?;
+        self.log.get_ref().sync_all()?;
+        Ok(())
+    }
+}
+
+impl Storage for Persistent {
+    fn set(&mut self, key: String, mut value: Value) -> Result<(), StoreError> {
+        if let Value::Str(s) = &mut value {
+            s.retain(|c| c != '\n')
+        }
+        let log_line = format!("SET {} {}", key, value);
+        self.inner.set(key, value)?;
+        self.append(log_line.as_str())
+    }
+    fn get(&self, key: &str) -> Option<&Value> {
+        self.inner.get(key)
+    }
+    fn del(&mut self, key: &str) -> Result<bool, StoreError> {
+        let log_line = format!("DEL {}", key);
+        let deleted = self.inner.del(key)?;
+        if deleted {
+            self.append(log_line.as_str())?;
+        }
+        Ok(deleted)
+    }
+    fn incr(&mut self, key: &str) -> Result<i64, StoreError> {
+        let log_line = format!("INCR {}", key);
+        let r = self.inner.incr(key)?;
+        self.append(log_line.as_str())?;
+        Ok(r)
+    }
+    fn expire(&mut self, key: &str, ttl: Duration) -> Result<bool, StoreError> {
+        self.inner.expire(key, ttl)
+    }
+    fn ttl(&self, key: &str) -> TtlState {
+        self.inner.ttl(key)
+    }
+    fn purge_expired(&mut self) -> usize {
+        self.inner.purge_expired()
     }
 }
 
@@ -200,5 +244,33 @@ mod tests {
         fs::remove_file(&path);
         fs::write(&path, "?????").expect("File cannot be written");
         assert_eq!(Persistent::open(&path).err().unwrap(), ForeignHeader)
+    }
+
+    #[test]
+    fn persistence_full_path() -> Result<(), StoreError> {
+        let path = tmp_log("ps_full_path");
+        let _ = fs::remove_file(&path);
+        let mut ps = Persistent::open(&path)?;
+        ps.set("test".to_string(), Value::Int(10))?;
+        ps.set("test1".to_string(), Value::Int(20))?;
+        ps.del("test1")?;
+        ps.incr("test2")?;
+        ps.incr("test2")?;
+        drop(ps);
+        let ps = Persistent::open(&path)?;
+        assert_eq!(ps.get("test"), Some(&Value::Int(10)));
+        assert_eq!(ps.get("test1"), None);
+        assert_eq!(ps.get("test2"), Some(&Value::Int(2)));
+        Ok(())
+    }
+
+    #[test]
+    fn contract_scenario() -> Result<(), StoreError> {
+        let path = tmp_log("ps_c_scenario");
+        let _ = fs::remove_file(&path);
+        let mut ps = Persistent::open(&path)?;
+        crate::storage::tests::scenario(&mut ps)?;
+        drop(ps);
+        Persistent::open(&path).map(|_| ())
     }
 }
