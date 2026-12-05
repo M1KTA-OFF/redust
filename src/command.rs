@@ -19,6 +19,7 @@ pub enum ParseError {
 }
 
 use std::fmt;
+
 impl Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -45,6 +46,16 @@ fn arg_check(rec: usize, req: usize) -> Result<(), ParseError> {
     Ok(())
 }
 
+fn arg_check_not_less(rec: usize, req: usize) -> Result<(), ParseError> {
+    if rec < req {
+        return Err(ParseError::InvalidArgumentCount {
+            received: rec,
+            required: req,
+        });
+    }
+    Ok(())
+}
+
 pub fn parse(line: &str) -> Result<Command, ParseError> {
     let parsed: Vec<&str> = line.split_whitespace().collect();
     let cmd = parsed.first().ok_or(ParseError::Empty)?;
@@ -52,11 +63,16 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
 
     match cmd.to_uppercase().as_str() {
         "SET" => {
-            let tmp: Vec<&str> = line.splitn(3, ' ').collect();
-            arg_check(tmp.len() - 1, 2)?;
-            let var = tmp[1];
-            let value = tmp[2];
-            Ok(Command::Set(var.to_string(), value.to_string()))
+            arg_check_not_less(received, 2)?;
+            let (_, tmp) = line
+                .trim_start()
+                .split_once(char::is_whitespace)
+                .ok_or(ParseError::Empty)?;
+            let (var, val) = tmp
+                .trim_start()
+                .split_once(char::is_whitespace)
+                .ok_or(ParseError::Empty)?;
+            Ok(Command::Set(var.trim_end().to_string(), val.to_string()))
         }
         "GET" => {
             arg_check(received, 1)?;
@@ -100,6 +116,24 @@ mod tests {
         assert_eq!(
             parse("SET name Ivan Petrov"),
             Ok(Command::Set("name".to_string(), "Ivan Petrov".to_string()))
+        )
+    }
+    #[test]
+    fn set_hard_cases() {
+        assert_eq!(
+            parse(" SET name Ivan"),
+            Ok(Command::Set("name".to_string(), "Ivan".to_string()))
+        );
+        assert_eq!(
+            parse("SET  name Ivan"),
+            Ok(Command::Set("name".to_string(), "Ivan".to_string()))
+        );
+        assert_eq!(
+            parse("SET name "),
+            Err(ParseError::InvalidArgumentCount {
+                required: 2,
+                received: 1
+            })
         )
     }
     #[test]
