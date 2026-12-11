@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 // REPL CLI
 use redust::command::{Command, parse};
@@ -8,9 +8,7 @@ use redust::storage::{Storage, StoreError, TtlState, Value};
 use redust::store::Store;
 fn main() -> Result<(), StoreError> {
     let mut args: HashMap<String, String> = HashMap::new();
-    println!("Started!");
     let tmp: Vec<String> = std::env::args().collect();
-    println!("{:?}", tmp);
     for (i, arg) in tmp.iter().enumerate() {
         if arg.starts_with("--") && tmp.len() > i + 1 && !tmp[i + 1].starts_with("--") {
             args.insert(arg.clone(), tmp[i + 1].clone());
