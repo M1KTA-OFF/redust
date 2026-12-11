@@ -1,10 +1,27 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 // REPL CLI
 use redust::command::{Command, parse};
-use redust::storage::{Storage, TtlState, Value};
+use redust::persistent::Persistent;
+use redust::storage::{Storage, StoreError, TtlState, Value};
 use redust::store::Store;
-fn main() {
+fn main() -> Result<(), StoreError> {
+    let mut args: HashMap<String, String> = HashMap::new();
+    println!("Started!");
+    let tmp: Vec<String> = std::env::args().collect();
+    println!("{:?}", tmp);
+    for (i, arg) in tmp.iter().enumerate() {
+        if arg.starts_with("--") && tmp.len() > i + 1 && !tmp[i + 1].starts_with("--") {
+            args.insert(arg.clone(), tmp[i + 1].clone());
+        }
+    }
     let mut store: Box<dyn Storage> = Box::new(Store::new());
+    if args.contains_key("--aof") {
+        let path_to_storage = PathBuf::from(args.get("--aof").unwrap());
+        let ps = Persistent::open(&path_to_storage)?;
+        store = Box::new(ps);
+    };
     for line in std::io::stdin().lines() {
         let Ok(line) = line else {
             break;
@@ -41,4 +58,5 @@ fn main() {
             Err(pe) => eprintln!("{pe}"),
         }
     }
+    Ok(())
 }
